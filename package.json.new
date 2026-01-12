@@ -1,0 +1,12 @@
+{
+  "name": "enrollment-system",
+  "version": "1.0.0",
+  "description": "学生现场工程师报名系统",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.22.1"
+  }
+}

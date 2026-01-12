@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>学生报名</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Microsoft YaHei', sans-serif;
+        }
+        
+        body {
+            background-color: #f5f5f5;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+        
+        .container {
+            background-color: white;
+            border-radius: 8px;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.1);
+            padding: 40px;
+            width: 100%;
+            max-width: 500px;
+        }
+        
+        h1 {
+            text-align: center;
+            margin-bottom: 30px;
+            color: #333;
+            font-size: 24px;
+        }
+        
+        .student-info {
+            background-color: #e9ecef;
+            padding: 20px;
+            border-radius: 4px;
+            margin-bottom: 30px;
+            text-align: center;
+        }
+        
+        .student-info p {
+            margin-bottom: 10px;
+            font-size: 16px;
+            color: #495057;
+        }
+        
+        .student-info p:last-child {
+            margin-bottom: 0;
+        }
+        
+        .btn-group {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            margin-bottom: 30px;
+        }
+        
+        .btn {
+            padding: 15px;
+            border: none;
+            border-radius: 4px;
+            font-size: 18px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: 500;
+        }
+        
+        .btn-primary {
+            background-color: #007bff;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background-color: #0056b3;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 123, 255, 0.3);
+        }
+        
+        .btn-secondary {
+            background-color: #6c757d;
+            color: white;
+        }
+        
+        .btn-secondary:hover {
+            background-color: #545b62;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(108, 117, 125, 0.3);
+        }
+        
+        .btn:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+        
+        .error {
+            color: #dc3545;
+            text-align: center;
+            margin-bottom: 20px;
+            padding: 10px;
+            background-color: #f8d7da;
+            border-radius: 4px;
+            display: none;
+        }
+        
+        .success {
+            color: #28a745;
+            text-align: center;
+            margin-bottom: 20px;
+            padding: 10px;
+            background-color: #d4edda;
+            border-radius: 4px;
+            display: none;
+        }
+        
+        .countdown {
+            text-align: center;
+            margin-bottom: 20px;
+            padding: 15px;
+            background-color: #e9ecef;
+            border-radius: 4px;
+            font-size: 18px;
+            font-weight: bold;
+            color: #495057;
+        }
+        
+        .stats {
+            text-align: center;
+            margin-bottom: 20px;
+            padding: 15px;
+            background-color: #f8f9fa;
+            border-radius: 4px;
+            color: #495057;
+        }
+        
+        .back-btn {
+            display: block;
+            text-align: center;
+            padding: 10px;
+            background-color: #f8f9fa;
+            color: #495057;
+            text-decoration: none;
+            border-radius: 4px;
+            transition: background-color 0.3s;
+        }
+        
+        .back-btn:hover {
+            background-color: #e9ecef;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>选择报名班级</h1>
+        <div id="countdown" class="countdown" style="display: none;"></div>
+        <div id="error" class="error"></div>
+        <div id="success" class="success"></div>
+        <div id="studentInfo" class="student-info">
+            <p><strong>姓名:</strong> <span id="name">-</span></p>
+            <p><strong>班级:</strong> <span id="className">-</span></p>
+            <p><strong>学号:</strong> <span id="studentId">-</span></p>
+        </div>
+        <div id="stats" class="stats">
+            <p><strong>现场工程师班剩余名额:</strong> <span id="engineerQuota">40</span></p>
+        </div>
+        <div id="btnGroup" class="btn-group">
+            <!-- 按钮将根据班级类型动态生成 -->
+        </div>
+        <a href="/" class="back-btn">返回首页</a>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.6.1/socket.io.min.js"></script>
+    <script>
+        const socket = io();
+        let studentInfo = null;
+        let enrollmentStartTime = null;
+        let countdownInterval = null;
+        let canEnroll = true;
+        let engineerQuota = 40;
+        
+        // 初始化页面
+        function init() {
+            // 获取学生信息
+            const studentInfoStr = sessionStorage.getItem('studentInfo');
+            if (!studentInfoStr) {
+                window.location.href = '/';
+                return;
+            }
+            
+            studentInfo = JSON.parse(studentInfoStr);
+            
+            // 显示学生信息
+            document.getElementById('name').textContent = studentInfo.name;
+            document.getElementById('className').textContent = studentInfo.className;
+            document.getElementById('studentId').textContent = studentInfo.studentId;
+            
+            // 生成报名按钮
+            generateEnrollButtons();
+            
+            // 获取配置信息
+            fetchConfig();
+            
+            // 获取当前报名统计
+            fetchStats();
+        }
+        
+        // 生成报名按钮
+        function generateEnrollButtons() {
+            const btnGroup = document.getElementById('btnGroup');
+            btnGroup.innerHTML = '';
+            
+            if (studentInfo.classType === '机电') {
+                // 机电专业学生按钮
+                const btnMechanical = document.createElement('button');
+                btnMechanical.className = 'btn btn-primary';
+                btnMechanical.textContent = '报名机电班';
+                btnMechanical.addEventListener('click', () => enroll('机电班'));
+                btnGroup.appendChild(btnMechanical);
+            } else if (studentInfo.classType === '机器人') {
+                // 机器人专业学生按钮
+                const btnRobot = document.createElement('button');
+                btnRobot.className = 'btn btn-primary';
+                btnRobot.textContent = '报名机器人班';
+                btnRobot.addEventListener('click', () => enroll('机器人班'));
+                btnGroup.appendChild(btnRobot);
+            }
+            
+            // 现场工程师班按钮
+            const btnEngineer = document.createElement('button');
+            btnEngineer.className = 'btn btn-secondary';
+            btnEngineer.textContent = '报名现场工程师班';
+            btnEngineer.addEventListener('click', () => enroll('现场工程师班'));
+            btnGroup.appendChild(btnEngineer);
+        }
+        
+        // 获取配置信息
+        function fetchConfig() {
+            fetch('/api/config')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success && data.enrollmentStartTime) {
+                        enrollmentStartTime = new Date(data.enrollmentStartTime);
+                        const currentTime = new Date(data.currentTime);
+                        
+                        if (currentTime < enrollmentStartTime) {
+                            startCountdown(enrollmentStartTime, currentTime);
+                        } else {
+                            clearCountdown();
+                        }
+                    }
+                })
+                .catch(error => {
+                    console.error('获取配置信息失败:', error);
+                });
+        }
+        
+        // 获取报名统计
+        function fetchStats() {
+            fetch('/api/stats')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        engineerQuota = 40 - data.stats.engineer;
+                        document.getElementById('engineerQuota').textContent = engineerQuota;
+                    }
+                })
+                .catch(error => {
+                    console.error('获取统计信息失败:', error);
+                });
+        }
+        
+        // 开始倒计时
+        function startCountdown(targetTime, currentTime) {
+            canEnroll = false;
+            disableAllButtons();
+            
+            const countdownElement = document.getElementById('countdown');
+            countdownElement.style.display = 'block';
+            
+            updateCountdown(targetTime, currentTime);
+            
+            if (countdownInterval) {
+                clearInterval(countdownInterval);
+            }
+            
+            countdownInterval = setInterval(() => {
+                const now = new Date();
+                updateCountdown(targetTime, now);
+            }, 1000);
+        }
+        
+        // 更新倒计时显示
+        function updateCountdown(targetTime, currentTime) {
+            const timeLeft = targetTime - currentTime;
+            
+            if (timeLeft <= 0) {
+                clearCountdown();
+                return;
+            }
+            
+            const days = Math.floor(timeLeft / (1000 * 60 * 60 * 24));
+            const hours = Math.floor((timeLeft % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+            const minutes = Math.floor((timeLeft % (1000 * 60 * 60)) / (1000 * 60));
+            const seconds = Math.floor((timeLeft % (1000 * 60)) / 1000);
+            
+            const countdownElement = document.getElementById('countdown');
+            countdownElement.innerHTML = `距离报名开始还有: ${days}天 ${hours}时 ${minutes}分 ${seconds}秒`;
+        }
+        
+        // 清除倒计时
+        function clearCountdown() {
+            canEnroll = true;
+            enableAllButtons();
+            
+            const countdownElement = document.getElementById('countdown');
+            countdownElement.style.display = 'none';
+            
+            if (countdownInterval) {
+                clearInterval(countdownInterval);
+                countdownInterval = null;
+            }
+        }
+        
+        // 禁用所有按钮
+        function disableAllButtons() {
+            const buttons = document.querySelectorAll('.btn');
+            buttons.forEach(btn => {
+                btn.disabled = true;
+            });
+        }
+        
+        // 启用所有按钮
+        function enableAllButtons() {
+            const buttons = document.querySelectorAll('.btn');
+            buttons.forEach(btn => {
+                btn.disabled = false;
+            });
+        }
+        
+        // 学生报名
+        function enroll(classToEnroll) {
+            // 检查是否可以报名
+            if (!canEnroll) {
+                showError('报名时间未到，请稍后再试');
+                return;
+            }
+            
+            // 检查现场工程师班名额
+            if (classToEnroll === '现场工程师班' && engineerQuota <= 0) {
+                showError('现场工程师班名额已满');
+                return;
+            }
+            
+            // 发送报名请求
+            fetch('/api/enroll', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    ...studentInfo,
+                    classToEnroll
+                })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    showSuccess(`成功报名${classToEnroll}`);
+                    
+                    // 如果报名的是现场工程师班，禁用其他按钮
+                    if (classToEnroll === '现场工程师班') {
+                        disableAllButtons();
+                    } else {
+                        // 如果报名的不是现场工程师班，禁用现场工程师班按钮
+                        const buttons = document.querySelectorAll('.btn');
+                        buttons.forEach(btn => {
+                            if (btn.textContent.includes('现场工程师班')) {
+                                btn.disabled = true;
+                            }
+                        });
+                    }
+                    
+                    // 更新名额显示
+                    if (classToEnroll === '现场工程师班') {
+                        engineerQuota--;
+                        document.getElementById('engineerQuota').textContent = engineerQuota;
+                    }
+                } else {
+                    showError(data.error);
+                }
+            })
+            .catch(error => {
+                console.error('报名失败:', error);
+                showError('服务器错误，请稍后再试');
+            });
+        }
+        
+        // 显示错误信息
+        function showError(message) {
+            const errorElement = document.getElementById('error');
+            const successElement = document.getElementById('success');
+            
+            successElement.style.display = 'none';
+            errorElement.textContent = message;
+            errorElement.style.display = 'block';
+            
+            // 3秒后隐藏错误信息
+            setTimeout(() => {
+                errorElement.style.display = 'none';
+            }, 3000);
+        }
+        
+        // 显示成功信息
+        function showSuccess(message) {
+            const errorElement = document.getElementById('error');
+            const successElement = document.getElementById('success');
+            
+            errorElement.style.display = 'none';
+            successElement.textContent = message;
+            successElement.style.display = 'block';
+            
+            // 3秒后隐藏成功信息
+            setTimeout(() => {
+                successElement.style.display = 'none';
+            }, 3000);
+        }
+        
+        // 监听Socket.IO事件
+        socket.on('timeUpdate', data => {
+            if (data.enrollmentStartTime) {
+                enrollmentStartTime = new Date(data.enrollmentStartTime);
+                const currentTime = new Date(data.currentTime);
+                
+                if (currentTime < enrollmentStartTime) {
+                    startCountdown(enrollmentStartTime, currentTime);
+                } else {
+                    clearCountdown();
+                }
+            }
+        });
+        
+        socket.on('enrollmentCount', data => {
+            engineerQuota = 40 - data.engineer;
+            document.getElementById('engineerQuota').textContent = engineerQuota;
+        });
+        
+
+        
+        // 页面加载完成后初始化
+        window.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
